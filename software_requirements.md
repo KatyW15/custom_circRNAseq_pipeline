@@ -38,7 +38,11 @@ executables (that's `CIRIquant_github_env`, below) or RSeQC/SortMeRNA/dupRadar
 calls into `rseqc`), [check_rrna_totalRNAseq.sbatch](check_rrna_totalRNAseq.sbatch)
 (also calls into `sortmerna`),
 [run_dupradar_totalRNAseq.sbatch](run_dupradar_totalRNAseq.sbatch) (also calls
-into `dupradar`).
+into `dupradar`),
+[annotate_ciri_de.sbatch](annotate_ciri_de.sbatch) (python3 standard library only;
+any python3 works),
+[compare_tumor_normal_per_patient.sbatch](compare_tumor_normal_per_patient.sbatch)
+(python3 standard library only).
 
 ## `CIRIquant_github_env`
 
@@ -83,10 +87,21 @@ does `subprocess.call('Rscript .../CIRI_DE.R ...')`: it picks up whatever
 `Rscript` is first on `$PATH` at call time, no rpy2/embedding involved, so R
 doesn't need to coexist in the same env.
 
+**Known upstream CIRIquant bug in that bundled `CIRI_DE.R`, patched locally**
+(same reasoning as `ciriDE` being left unpinned: this env's edgeR is
+deliberately modern, and the script was written against an old one) --
+[patch_ciriquant_decideTestsDGE.sh](patch_ciriquant_decideTestsDGE.sh). Fixes
+`Error in decideTestsDGE(circ_lrt) : could not find function "decideTestsDGE"`
+-- that function was removed from edgeR in favor of the generic
+`decideTests()` years ago; the patch renames both call sites and adds an
+explicit `library(limma)`. Patches this env's site-packages -- re-run if the
+env is ever deleted/recreated.
+
 **Used by:** [run_ciriquant_circRNA_py2.sbatch](run_ciriquant_circRNA_py2.sbatch),
 [run_ciriquant_RNaseR_corrected_py2.sbatch](run_ciriquant_RNaseR_corrected_py2.sbatch),
 [build_ciriquant_matrix.sbatch](build_ciriquant_matrix.sbatch),
-[run_ciri_de.sbatch](run_ciri_de.sbatch).
+[run_ciri_de.sbatch](run_ciri_de.sbatch),
+[patch_ciriquant_decideTestsDGE.sh](patch_ciriquant_decideTestsDGE.sh).
 
 ### Retired: `ciriquant` (bioconda, Python 3.11, patched)
 
@@ -162,11 +177,17 @@ conda create -n ciriDE -c conda-forge -c bioconda \
 Unlike `sortmerna`/`dupradar` (called via `conda run -n <env> ...` end to
 end), `CIRI_DE_replicate` itself must run as the `CIRIquant_github_env`
 Python entry point -- it's the thing that shells out to `Rscript` internally.
-So [run_ciri_de.sbatch](run_ciri_de.sbatch) instead prepends
-`$(conda info --base)/envs/ciriDE/bin` to `PATH` after activating
-`CIRIquant_github_env`, so `CIRI_DE_replicate`'s internal `Rscript` call
-resolves into `ciriDE` without switching envs. The preflight check still uses
-`conda run -n ciriDE ...`, matching the other envs' pattern.
+So [run_ciri_de.sbatch](run_ciri_de.sbatch) instead resolves `ciriDE`'s
+`Rscript` with `conda run -n ciriDE which Rscript` and prepends its directory
+to `PATH` after activating `CIRIquant_github_env`, so `CIRI_DE_replicate`'s
+internal `Rscript` call resolves into `ciriDE` without switching envs.
+Deliberately not `$(conda info --base)/envs/ciriDE/bin` -- on a cluster with a
+shared/read-only base conda install, a user-created env is commonly
+redirected to a different `envs_dirs` location (e.g. `~/.conda/envs`), the
+same reason `CIRIquant_github_env` needed manual registration (see above);
+asking conda directly for the path is correct regardless of where the env
+actually lives. The preflight check still uses `conda run -n ciriDE ...`,
+matching the other envs' pattern.
 
 **Used by:** [run_ciri_de.sbatch](run_ciri_de.sbatch).
 

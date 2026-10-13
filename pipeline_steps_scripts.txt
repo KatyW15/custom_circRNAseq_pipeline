@@ -19,6 +19,8 @@ CIRCRNA-SEQ BRANCH
 8   DE analysis                     
     8a  DE matrices (prep_CIRIquant + prepDE.py)        build_ciriquant_matrix.sbatch
     8b  DE test, tumor vs normal (CIRI_DE_replicate)    run_ciri_de.sbatch
+    8d  Annotate DE hits (gene, BSJ support, 6b flag)   annotate_ciri_de.sbatch
+    8e  Per-patient tumor vs normal (descriptive)       compare_tumor_normal_per_patient.sbatch
 
 
 TOTAL RNA-SEQ BRANCH

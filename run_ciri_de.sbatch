@@ -82,8 +82,17 @@ echo "   ciriDE env OK"
 # run as the CIRIquant_github_env python entry point below) shells out to
 # plain `Rscript`, inheriting this process's PATH, so this is enough; no need
 # to activate/switch envs for the actual call.
-CIRIDE_BASE="$(conda info --base)/envs/ciriDE/bin"
-[[ -d "${CIRIDE_BASE}" ]] || { echo "ERROR: ${CIRIDE_BASE} not found" >&2; exit 1; }
+#
+# Ask conda for the real path rather than assuming envs live under
+# `$(conda info --base)/envs/` -- on a cluster with a shared/read-only base
+# conda install, a user-created env like `ciriDE` is commonly redirected to a
+# different envs_dirs location (e.g. ~/.conda/envs), same reason
+# CIRIquant_github_env needed manual registration (see that env's notes in
+# software_requirements.md). `conda run -n ciriDE which Rscript` finds it
+# correctly regardless of where it actually lives.
+CIRIDE_RSCRIPT="$(conda run -n ciriDE which Rscript 2>/dev/null || true)"
+[[ -n "${CIRIDE_RSCRIPT}" ]] || { echo "ERROR: could not locate Rscript in the 'ciriDE' env" >&2; exit 1; }
+CIRIDE_BASE="$(dirname "${CIRIDE_RSCRIPT}")"
 export PATH="${CIRIDE_BASE}:${PATH}"
 echo ____________________________________
 which CIRI_DE_replicate Rscript

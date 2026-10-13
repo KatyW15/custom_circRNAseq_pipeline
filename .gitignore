@@ -30,3 +30,4 @@ multiqc_*
 # Conda / environment
 .conda/
 *.yml.lock
+.Rproj.user

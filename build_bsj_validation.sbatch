@@ -26,7 +26,7 @@
 # coordinates (same method as build_bsj_consensus.sbatch).
 #
 # Input:
-#   circRNA-seq per-sample consensus  ${ANALYSIS_DIR}/consensus/<circ sample>.consensus.bed
+#   circRNA-seq per-sample consensus  ${ANALYSIS_DIR}/circRNAseq/consensus/<circ sample>.consensus.bed
 #                                       (BED6+2: chr start end name reads strand n_tools tools_csv)
 #   total RNA-seq CIRI2 loci          ${ANALYSIS_DIR}/total_RNAseq/ciri2/<rnaseq sample>.bsj2.bed
 #                                       (BED6: chr start end name reads strand)
@@ -49,7 +49,7 @@ set -euo pipefail
 ###########
 SAMPLESHEET="/projects/$USER/HNSCC_analysis/scripts/master_samplesheet.csv"
 ANALYSIS_DIR="/scratch/alpine/$USER/HNSCC_analysis/my_circRNAseq_analysis"
-CONSENSUS_DIR="${ANALYSIS_DIR}/consensus"              # from build_bsj_consensus.sbatch (cohort-wide, not modality-nested)
+CONSENSUS_DIR="${ANALYSIS_DIR}/circRNAseq/consensus"   # from build_bsj_consensus.sbatch (its ANALYSIS_DIR is .../circRNAseq)
 CIRI2_RNA_DIR="${ANALYSIS_DIR}/total_RNAseq/ciri2"     # from run_ciri2_totalRNAseq.sbatch
 OUTDIR="${ANALYSIS_DIR}/validation"
 
@@ -170,6 +170,18 @@ for RNA_SM in "${RNA_SAMPLES[@]}"; do
     awk 'BEGIN{FS=OFS="\t"} !/^#/ && NF>=6 {print $1,$2,$3,$4,$5,$6,"rnaseq","'"${RNA_SM}"'"}'  "${RNA_BED}" >> "${COHORT_TMP}"
     rm -f "${POOL}"
 done
+
+###########
+# Fail loudly if no pair was processed (every pair skipped = wrong input paths,
+# not "0 circRNAs validated"; the per-pair WARN lines are in the .err file)
+###########
+if [[ $(wc -l < "${OVERVIEW}") -le 1 ]]; then
+    echo "ERROR: no circRNA-seq/total RNA-seq pair was processed -- every pair was skipped." >&2
+    echo "       Check the WARN lines above; expected inputs:" >&2
+    echo "         consensus : ${CONSENSUS_DIR}/<circ sample>.consensus.bed" >&2
+    echo "         total RNA : ${CIRI2_RNA_DIR}/<rnaseq sample>.bsj2.bed" >&2
+    exit 1
+fi
 
 ###########
 # Cohort-wide table

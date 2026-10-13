@@ -1,0 +1,603 @@
+---
+title: "prelim_data_vis"
+author: "Kaitlyn Walsh"
+date: "2026-09-22"
+output: html_document
+editor_options:
+  chunk_output_type: console
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.width = 8, fig.height = 5)
+library(tidyverse)
+library(scales)
+library(pheatmap)  # section 11: heatmap with real dendrograms + an annotation bar, handled internally rather than hand-stitched from separate ggplot panels
+
+FDR_CUTOFF <- 0.05
+```
+
+Exploring data from preliminary circRNA analysis.
+CIRI2 -> BSJ identification
+  both circRNA-seq and total RNA-seq
+CIRIquant -> BSJ quant
+  both pure circRNA-seq and RNase R corrected with total RNA-seq
+CIRI_DE -> differential expression of circRNAs in tumor vs normal for the whole cohort
+
+data found in /data
+
+# Load data
+
+```{r load-data}
+de_col_types <- cols(
+  chr = col_character(), start = col_double(), end = col_double(),
+  DE = col_double(), .default = col_guess()
+)
+
+de_corrected   <- read_tsv("data/circRNA_de.annotated_corrected.tsv",   col_types = de_col_types) |> mutate(mode = "corrected")
+de_uncorrected <- read_tsv("data/circRNA_de.annotated_uncorrected.tsv", col_types = de_col_types) |> mutate(mode = "uncorrected")
+de_all <- bind_rows(de_corrected, de_uncorrected) |>
+  mutate(mode = factor(mode, levels = c("uncorrected", "corrected")),
+         sig = FDR < FDR_CUTOFF,
+         first_gene = str_split(gene_name, ",") |> map_chr(1))
+#corrected only
+de_corrected <- de_corrected |>
+  mutate(mode = factor(mode, levels = c("uncorrected", "corrected")),
+         sig = FDR < FDR_CUTOFF,
+         first_gene = str_split(gene_name, ",") |> map_chr(1))
+
+pair_overview <- read_tsv("data/pair_overview.tsv", col_types = cols()) |>
+  mutate(tissue = str_extract(circ_sample, "tumor|normal"),
+         patient = str_remove(circ_sample, "_(tumor|normal)_circrnaseq$"))
+
+recurrence <- read_tsv("data/per_patient_recurrence-2.tsv", col_types = cols()) |>
+  mutate(first_gene = str_split(gene_name, ",") |> map_chr(1),
+         recurrence = pmax(n_higher_in_tumor, n_higher_in_normal),
+         direction = case_when(
+           n_higher_in_tumor > n_higher_in_normal ~ "more often higher in tumor",
+           n_higher_in_normal > n_higher_in_tumor ~ "more often higher in normal",
+           TRUE ~ "tied"
+         ))
+
+cohort_validation <- read_tsv("data/cohort.circRNA_vs_totalRNA.tsv", col_types = cols())
+```
+
+Note: `validated_in_totalRNA` in the two `circRNA_de.annotated_*.tsv` files is
+currently `NA` for every row -- those files were written by
+`annotate_ciri_de.sbatch` *before* the `build_bsj_validation.sbatch`
+`CONSENSUS_DIR` path fix, so no validation match was possible at the time.
+`per_patient_recurrence-2.tsv` was regenerated after the fix and does carry
+real yes/no values. Re-run `annotate_ciri_de.sbatch` and re-download its
+output to get validation coloring on the volcano/top-hits plots below.
+
+# 1. Volcano: CIRI_DE_replicate, corrected vs uncorrected
+
+Same test, two input matrices. `uncorrected` is the well-known flat plateau
+(many loci tied at FDR = 0.655, discussed separately) -- shown here mainly to
+contrast visually with `corrected`, which has real separation.
+
+```{r volcano}
+ggplot(de_all, aes(logFC, -log10(FDR), color = sig)) +
+  geom_point(alpha = 0.5, size = 1.2) +
+  geom_hline(yintercept = -log10(FDR_CUTOFF), linetype = "dashed", color = "grey40") +
+  facet_wrap(~mode, scales = "free_y") +
+  scale_color_manual(values = c(`TRUE` = "firebrick", `FALSE` = "grey60"),
+                      labels = c(`TRUE` = paste("FDR <", FDR_CUTOFF), `FALSE` = "not significant"),
+                      name = NULL) +
+  labs(title = "CIRI_DE_replicate: tumor vs normal",
+       x = "logFC (tumor vs normal)", y = expression(-log[10](FDR))) +
+  theme_minimal()
+
+#just corrected
+# label the 3 significant hits with gene names. No ggrepel available. Plain
+# vertical stacking (previous version) avoided overlap/clipping across figure
+# sizes, but MTOR and COPS2 are so close in logFC that both labels sat nearly
+# centered on the same x -- unambiguous individually, but you couldn't tell
+# which label belonged to which of the two dots below. Fixed by pushing their
+# labels apart in OPPOSITE x directions (not just stacked) and drawing a thin
+# leader line (geom_segment) from each label back to its own point, so even
+# if two labels ever end up close together the lines still show unambiguously
+# which dot each one is for. Verified clean (no overlap/clipping, and the
+# leader lines correctly disambiguate) at fig widths from 5in to 8in.
+corrected_sig_labels <- de_corrected |>
+  filter(sig) |>
+  arrange(logFC) |>
+  mutate(
+    label_x = logFC + rep_len(c(0, -0.9, 0.9), n()),
+    label_y = -log10(FDR) + rep_len(c(0.15, 0.4, 0.4), n())
+  )
+
+ggplot(de_corrected, aes(logFC, -log10(FDR), color = sig)) +
+  geom_point(alpha = 0.5, size = 1.2) +
+  geom_hline(yintercept = -log10(FDR_CUTOFF), linetype = "dashed", color = "grey40") +
+  facet_wrap(~mode, scales = "free_y") +
+  geom_segment(data = corrected_sig_labels,
+               aes(x = logFC, y = -log10(FDR), xend = label_x, yend = label_y),
+               color = "grey40", linewidth = 0.3) +
+  geom_text(data = corrected_sig_labels, aes(x = label_x, y = label_y, label = first_gene),
+            size = 3, vjust = -0.3, hjust = 0.5, show.legend = FALSE) +
+  scale_color_manual(values = c(`TRUE` = "firebrick", `FALSE` = "grey60"),
+                      labels = c(`TRUE` = paste("FDR <", FDR_CUTOFF), `FALSE` = "not significant"),
+                      name = NULL) +
+  scale_x_continuous(expand = expansion(mult = c(0.1, 0.16))) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
+  labs(title = "CIRI_DE_replicate: tumor vs normal",
+       x = "logFC (tumor vs normal)", y = expression(-log[10](FDR))) +
+  theme_minimal()
+
+```
+
+# 2. Top significant hits (corrected)
+
+Only the `corrected` matrix has loci clearing FDR < `r FDR_CUTOFF`
+(`r sum(de_all$sig[de_all$mode == "corrected"])` of `r sum(de_all$mode == "corrected")` tested); `uncorrected` has
+none at this cutoff. Small n, so read this as a starting point, not a final
+hit list -- see the per-patient recurrence check below for a second line of
+evidence.
+
+```{r top-hits-corrected}
+top_hits <- de_all |>
+  filter(mode == "corrected", sig) |>
+  mutate(direction = if_else(logFC > 0, "higher in tumor", "higher in normal"),
+         label = fct_reorder(paste0(first_gene, " (", circ_id, ")"), logFC))
+
+ggplot(top_hits, aes(label, logFC, fill = direction)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_manual(values = c("higher in tumor" = "firebrick", "higher in normal" = "steelblue"), name = NULL) +
+  labs(title = paste("Significant circRNAs, corrected matrix (FDR <", FDR_CUTOFF, ")"),
+       x = NULL, y = "logFC (tumor vs normal)") +
+  theme_minimal()
+```
+
+# 3. Orthogonal validation rate (consensus circRNAs also seen in unenriched total RNA-seq)
+
+Per tumor/normal circRNA-seq sample, `pct_validated` = fraction of that
+sample's consensus BSJ loci also detected de novo in its paired total RNA-seq
+library (STEP 6b). `r nrow(pair_overview)` pairs total.
+
+```{r validation-rate}
+ggplot(pair_overview, aes(tissue, pct_validated, fill = tissue)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.6) +
+  geom_jitter(width = 0.15, alpha = 0.6, size = 1.5) +
+  scale_fill_manual(values = c(tumor = "firebrick", normal = "steelblue"), guide = "none") +
+  labs(title = "Per-sample validation rate: consensus circRNAs also in total RNA-seq",
+       x = NULL, y = "% of consensus loci validated") +
+  theme_minimal()
+```
+
+Cohort-wide (every consensus locus across every sample, not per-pair):
+`r sum(cohort_validation$validated == "yes")` / `r nrow(cohort_validation)`
+loci (`r label_percent(accuracy = 0.1)(mean(cohort_validation$validated == "yes"))`)
+validated in >=1 total RNA-seq library.
+
+# 4. Per-patient recurrence: is the same circRNA higher in tumor across many patients?
+
+Each point is one circRNA locus. Axes are how many patients (out of those with
+reads at that locus) had it higher in tumor vs higher in normal. Points off
+the diagonal are directionally consistent across the cohort -- stronger
+evidence than any single tumor/normal pair. Labeled points are the top 12 by
+recurrence (`max(n_higher_in_tumor, n_higher_in_normal)`).
+
+```{r recurrence-scatter}
+top_recurrent <- recurrence |> slice_max(recurrence, n = 12, with_ties = FALSE)
+
+ggplot(recurrence, aes(n_higher_in_normal, n_higher_in_tumor)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey60") +
+  geom_point(aes(color = validated_in_totalRNA, size = n_patients_with_reads), alpha = 0.6) +
+  geom_text(data = top_recurrent, aes(label = first_gene), size = 3, vjust = -0.8, check_overlap = TRUE) +
+  scale_color_manual(values = c(yes = "firebrick", no = "grey50"), na.value = "grey85",
+                      name = "validated in\ntotal RNA-seq") +
+  scale_size_continuous(name = "patients with\nany reads", range = c(1, 5)) +
+  labs(title = "Recurrence of tumor/normal direction across patients",
+       x = "# patients: higher in normal", y = "# patients: higher in tumor") +
+  theme_minimal()
+```
+
+```{r recurrence-top-table}
+top_recurrent |>
+  select(circ_id, first_gene, circ_type, n_patients_with_reads,
+         n_higher_in_tumor, n_higher_in_normal, direction, validated_in_totalRNA) |>
+  arrange(desc(n_patients_with_reads))
+```
+
+# Per-sample fold change / abundance (needs the raw BSJ matrix)
+
+Everything above works off cohort-level summaries. The questions below --
+per-locus fold change, circRNA counts per sample, HPV split -- need the
+per-sample BSJ matrix itself, not just its summaries, so they read two more
+files:
+
+  * `data/circRNA_bsj.csv`      raw per-sample BSJ counts (from
+    `build_ciriquant_matrix.sbatch`, `ciri_de/uncorrected/circRNA_bsj.csv` --
+    uncorrected because it has every consensus locus and every sample; the
+    corrected matrix's per-sample values are model-imputed, see the running
+    notes on that)
+  * `data/library_info.csv`     same directory; sample -> Group (T/C),
+    Subject (patient_id), Mapped (library size for CPM)
+
+`data/sample_metadata.csv` (patient_id, tissue, hpv_status) is generated
+already -- extracted directly from `HNSCC_pipeline_build/master_samplesheet.csv`,
+which is local, so no cluster download needed for that one.
+
+**These are descriptive, not statistical.** Fold changes below are
+log2(mean CPM in group A + 0.5) / (mean CPM in group B + 0.5), computed on raw,
+unpaired group means -- no p-values, no dispersion model. That's deliberate:
+it sidesteps the whole corrected-matrix-imputation / uncorrected-FDR-plateau
+problem from sections 1-2 by not fitting a model at all, but it also means
+"significant" isn't a word that applies here. Treat the labeled points as a
+starting list to look into, not a result. A proper HPV+ vs HPV- test (edgeR,
+same shape as `run_ciri_de.sbatch`/`run_edgeR_de.sbatch`) is a natural next
+script if these plots turn up something worth formalizing.
+
+```{r load-bsj-matrix}
+bsj_wide <- read_csv("data/circRNA_bsj.csv",
+                      col_types = cols(circ_id = col_character(), .default = col_double()))
+lib_info <- read_csv("data/library_info.csv", col_types = cols())
+
+sample_meta <- read_csv("data/sample_metadata.csv", col_types = cols()) |>
+  mutate(Sample = paste0(patient_id, "_", tissue)) |>
+  distinct(Sample, hpv_status)
+
+lib_info <- lib_info |> left_join(sample_meta, by = "Sample")
+if (any(is.na(lib_info$hpv_status))) {
+  warning(sum(is.na(lib_info$hpv_status)), " sample(s) in library_info.csv have no HPV label ",
+          "-- check that Sample naming (<patient>_<tissue>) matches sample_metadata.csv")
+}
+
+bsj_long <- bsj_wide |>
+  pivot_longer(-circ_id, names_to = "Sample", values_to = "bsj") |>
+  inner_join(lib_info, by = "Sample") |>          # inner_join: drop samples not in library_info (e.g. wrong mode's file)
+  mutate(cpm = bsj / Mapped * 1e6, detected = bsj > 0)
+
+gene_lookup <- de_all |> distinct(circ_id, first_gene, gene_type, circ_type)
+
+tumor_samples  <- lib_info$Sample[lib_info$Group == "T"]
+normal_samples <- lib_info$Sample[lib_info$Group == "C"]
+hpv_pos_tumor  <- lib_info$Sample[lib_info$Group == "T" & lib_info$hpv_status == "positive"]
+hpv_pos_normal <- lib_info$Sample[lib_info$Group == "C" & lib_info$hpv_status == "positive"]
+hpv_neg_tumor  <- lib_info$Sample[lib_info$Group == "T" & lib_info$hpv_status == "negative"]
+hpv_neg_normal <- lib_info$Sample[lib_info$Group == "C" & lib_info$hpv_status == "negative"]
+
+cat(length(tumor_samples), "tumor /", length(normal_samples), "normal samples;",
+    length(hpv_pos_tumor), "HPV+ tumor /", length(hpv_neg_tumor), "HPV- tumor\n")
+```
+
+```{r fc-helpers}
+# Per-locus mean CPM + detection count in two sample groups, and their log2FC.
+fc_summary <- function(df, samples_a, samples_b, pseudo = 0.5) {
+  df |>
+    filter(Sample %in% c(samples_a, samples_b)) |>
+    mutate(group = if_else(Sample %in% samples_a, "A", "B")) |>
+    summarise(mean_cpm = mean(cpm), n_detected = sum(detected), .by = c(circ_id, group)) |>
+    pivot_wider(names_from = group, values_from = c(mean_cpm, n_detected), values_fill = 0) |>
+    mutate(
+      log2FC = log2((mean_cpm_A + pseudo) / (mean_cpm_B + pseudo)),
+      avg_log2_cpm = log2((mean_cpm_A + mean_cpm_B) / 2 + pseudo),
+      n_detected_total = n_detected_A + n_detected_B
+    )
+}
+
+# MA-style plot: x = overall abundance, y = log2FC. Labels the top n_label loci
+# by |log2FC| among loci detected in at least min_detected_total samples total
+# (unfiltered, a locus seen in 1 sample can have a huge, meaningless log2FC).
+# extra_label_circs: circ_ids to always label in addition to the automatic
+# top-n_label set -- e.g. a specific point worth calling out even though its
+# |log2FC| is too small to make the automatic cut.
+plot_fc <- function(fc_df, label_a, label_b, gene_lookup, min_detected_total = 6, n_label = 12,
+                     extra_label_circs = NULL) {
+  d <- fc_df |>
+    left_join(gene_lookup, by = "circ_id") |>
+    mutate(direction = if_else(log2FC > 0, paste("higher in", label_a), paste("higher in", label_b)))
+  top <- d |> filter(n_detected_total >= min_detected_total) |> slice_max(abs(log2FC), n = n_label, with_ties = FALSE)
+  if (!is.null(extra_label_circs)) {
+    top <- bind_rows(top, d |> filter(circ_id %in% extra_label_circs)) |> distinct(circ_id, .keep_all = TRUE)
+  }
+  cols <- set_names(c("firebrick", "steelblue"), c(paste("higher in", label_a), paste("higher in", label_b)))
+  ggplot(d, aes(avg_log2_cpm, log2FC)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+    geom_point(aes(color = direction, size = n_detected_total), alpha = 0.4) +
+    geom_text(data = top, aes(label = first_gene), size = 3, vjust = -0.8, check_overlap = TRUE) +
+    scale_color_manual(values = cols, name = NULL) +
+    scale_size_continuous(name = "# samples\ndetected", range = c(1, 5)) +
+    labs(title = paste(label_a, "vs", label_b),
+         x = "average log2 CPM (BSJ / mapped reads x 1e6)",
+         y = paste0("log2FC (", label_a, " / ", label_b, ")")) +
+    theme_minimal()
+}
+```
+
+## 5. What circRNAs are expressed in tumor vs normal? (BSJ fold change)
+
+Whole cohort, tumor vs normal, unpaired group means.
+
+```{r fc-tumor-normal}
+plot_fc(fc_summary(bsj_long, tumor_samples, normal_samples), "tumor", "normal", gene_lookup)
+```
+
+## 6. Are there more or fewer distinct circRNAs per tumor vs per normal sample?
+
+One line per patient (tumor and normal connected), so you can see whether
+"more circRNAs in tumor" holds patient-by-patient or is driven by a few
+outliers.
+
+```{r circ-count-per-sample}
+per_sample_counts <- bsj_long |> summarise(n_circRNA = sum(detected), .by = c(Sample, Group, Subject))
+
+ggplot(per_sample_counts, aes(Group, n_circRNA)) +
+  geom_line(aes(group = Subject), color = "grey75") +
+  geom_point(aes(color = Group), size = 2) +
+  scale_x_discrete(labels = c(C = "normal", T = "tumor")) +
+  scale_color_manual(values = c(T = "firebrick", C = "steelblue"), guide = "none") +
+  labs(title = "Distinct circRNAs detected per sample, paired by patient",
+       x = NULL, y = "# circRNA loci detected (BSJ > 0)") +
+  theme_minimal()
+```
+
+```{r circ-count-summary}
+per_sample_counts |>
+  summarise(median_n = median(n_circRNA), mean_n = mean(n_circRNA), .by = Group) |>
+  mutate(Group = recode(Group, T = "tumor", C = "normal"))
+```
+
+## 7. Which circRNAs are most frequently observed in patient tumors?
+
+Top 20 loci by number of tumor samples with any BSJ support, with the same
+locus's normal-sample count shown alongside for context -- a locus common in
+*both* is a frequently-expressed circRNA generally, not a tumor-specific one.
+
+```{r top-frequent-tumor}
+freq_tumor <- bsj_long |>
+  summarise(n_detected = sum(detected), .by = c(circ_id, Group)) |>
+  pivot_wider(names_from = Group, values_from = n_detected, values_fill = 0,
+              names_prefix = "n_detected_") |>
+  left_join(gene_lookup, by = "circ_id")
+
+top_freq <- freq_tumor |>
+  slice_max(n_detected_T, n = 20, with_ties = FALSE) |>
+  mutate(label = fct_reorder(paste0(first_gene, " (", circ_id, ")"), n_detected_T))
+
+top_freq |>
+  select(label, tumor = n_detected_T, normal = n_detected_C) |>
+  pivot_longer(-label, names_to = "tissue", values_to = "n_samples") |>
+  ggplot(aes(label, n_samples, fill = tissue)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  scale_fill_manual(values = c(tumor = "firebrick", normal = "steelblue")) +
+  labs(title = "Most frequently observed circRNAs in tumor samples",
+       x = NULL, y = "# samples detected (BSJ > 0)") +
+  theme_minimal()
+```
+
+## 8. HPV+ and HPV- separately: tumor vs normal
+
+Same fold-change view as section 5, split by HPV status.
+
+```{r fc-hpv-tumor-normal}
+plot_fc(fc_summary(bsj_long, hpv_pos_tumor, hpv_pos_normal), "HPV+ tumor", "HPV+ normal", gene_lookup)
+plot_fc(fc_summary(bsj_long, hpv_neg_tumor, hpv_neg_normal), "HPV- tumor", "HPV- normal", gene_lookup)
+```
+
+## 9. HPV+ tumors vs HPV- tumors
+
+Fold change (y) against overall abundance (x, doubling as the "how much
+BSJ support" axis instead of a p-value -- see the caveat above on why there's
+no p-value here). This is already tumor-only on both sides -- `hpv_pos_tumor`
+and `hpv_neg_tumor` are both filtered to `Group == "T"` in the prep chunk
+above, so `n_detected_total` here can be at most `r length(hpv_pos_tumor) +
+length(hpv_neg_tumor)` (the number of HPV+ plus HPV- tumor samples), not
+tumor+normal combined. If the dot sizes look comparable to section 5's
+tumor-vs-normal plot, that's `scale_size_continuous` independently rescaling
+each plot's own min/max to the same 1-5 visual range -- read the size
+legend's actual numbers, not the dot sizes across plots, since the same
+visual size means a different sample count in each plot.
+
+CCDC134 and DNAJB6P1 are labeled in addition to the automatic top-12 (by
+`extra_label_circs`) -- both have modest |log2FC| that wouldn't otherwise
+make that cut, but are well past `min_detected_total`.
+
+```{r fc-hpv-tumor-vs-tumor}
+plot_fc(fc_summary(bsj_long, hpv_pos_tumor, hpv_neg_tumor), "HPV+ tumor", "HPV- tumor", gene_lookup,
+        extra_label_circs = c("chr22:41808874-41813822", "chr11:127940964-127941306"))
+```
+
+## 10. Are circRNAs upregulated in tumor vs normal? (BSJ CPM distribution)
+
+Every *detected* locus-in-a-sample (BSJ > 0) as one point, pooled across all
+loci and all patients, tumor vs normal. Unlike sections 5/8 this doesn't
+summarize per locus first -- it's the raw distribution of expression level
+among things that were actually seen, so a locus detected in many
+samples/patients contributes many points. Log scale on y (CPM spans orders of
+magnitude); zero-BSJ entries are excluded since they're undefined on a log
+axis and just mean "not detected in that sample," not "expressed at zero".
+
+```{r cpm-distribution}
+library(ggbeeswarm)
+
+cpm_detected <- bsj_long |>
+  filter(detected) |>
+  mutate(tissue = factor(recode(Group, T = "tumor", C = "normal"), levels = c("normal", "tumor")))
+
+ggplot(cpm_detected, aes(tissue, cpm)) +
+  geom_violin(aes(fill = tissue), alpha = 0.4, trim = TRUE, width=0.75) +
+  #geom_jitter(width = 0.3, size = 0.6, alpha = 0.15, color = "black") +
+  #geom_beeswarm(size = 0.6, alpha = 0.3) +
+  geom_boxplot(width = 0.15, outlier.shape = NA, fill = NA, linewidth = 0.6) +
+  scale_y_log10(labels = label_number()) +
+  annotation_logticks(sides = "l") +
+  scale_fill_manual(values = c(tumor = "firebrick", normal = "steelblue"), guide = "none") +
+  labs(title = "BSJ CPM of detected circRNAs, tumor vs normal",
+       subtitle = paste0("n = ", comma(nrow(cpm_detected)), " locus-sample observations with BSJ > 0"),
+       x = NULL, y = "BSJ CPM") +
+  theme_classic()
+```
+
+```{r cpm-distribution-stats}
+cpm_detected |> summarise(median_cpm = median(cpm), mean_cpm = mean(cpm), n = n(), .by = tissue)
+
+wilcox.test(cpm ~ tissue, data = cpm_detected)
+```
+
+Caveat on that p-value: it treats every locus-sample point as independent,
+which it isn't -- the same locus repeats across many patients and the same
+patient contributes many loci, so this overstates the effective sample size
+and will understate the p-value versus a proper test. Read it as "yes,
+clearly higher, in the expected direction" rather than a number to cite. It
+also doesn't answer "are more circRNAs detected in tumor" (that's section 6)
+or "which specific circRNAs" (sections 5/7/8) -- this is purely about
+expression level among whatever was detected.
+
+## 11. Heatmap: top circRNAs across patients, colored by tumor/normal fold change
+
+Rows are the top circRNAs by how many *complete* patients (both a tumor and a
+normal sample) have it detected in tumor or normal or both -- same
+"detected" definition as section 6/7 (BSJ > 0), just OR'd across tissue
+instead of counted separately. Row labels are gene names only (not the
+circ_id/coordinates) -- note two circRNAs can share a host gene (different
+back-splice isoforms of the same gene), so a repeated label is not a
+duplicate-data bug, just two different loci that happen to be named the same;
+the underlying row identity used for clustering is still `circ_id`,
+coordinates just aren't *shown*. Columns are patients. Both axes are
+hierarchically clustered (Euclidean distance, complete linkage) with the
+dendrograms drawn alongside, and HPV status is shown as a color bar above the
+patient columns.
+
+This uses the `pheatmap` package rather than hand-building the layout in
+ggplot2. An earlier version did exactly that -- a separate `ggplot` panel for
+the HPV strip stacked under the heatmap via `cowplot::plot_grid` -- and it was
+fragile: it rendered fine here, then needed the saved figure blown up to an
+unreasonable 15in tall on another machine before the bottom row and strip
+stopped getting clipped, almost certainly a ggplot2/cowplot version
+difference in how the two panels' heights got reconciled. Adding dendrograms
+on top of that would have meant two *more* hand-aligned panels sharing the
+same fragile mechanism. `pheatmap` does clustering, dendrograms, and the
+annotation bar internally as one unit, so there's no cross-panel alignment
+left to break.
+
+```{r heatmap-prep}
+complete_patients <- lib_info |>
+  summarise(has_T = any(Group == "T"), has_C = any(Group == "C"), .by = Subject) |>
+  filter(has_T, has_C) |>
+  pull(Subject)
+
+patient_hpv <- lib_info |>
+  filter(Subject %in% complete_patients) |>
+  distinct(Subject, hpv_status)
+
+patient_fc <- bsj_long |>
+  filter(Subject %in% complete_patients) |>
+  select(circ_id, Subject, Group, cpm) |>
+  pivot_wider(names_from = Group, values_from = cpm, values_fill = 0) |>
+  mutate(log2FC = log2((T + 0.5) / (C + 0.5)), detected = (T > 0) | (C > 0))
+
+N_TOP_LOCI <- 30
+top_circs <- patient_fc |>
+  summarise(n_patients_detected = sum(detected), .by = circ_id) |>
+  slice_max(n_patients_detected, n = N_TOP_LOCI, with_ties = FALSE) |>
+  left_join(gene_lookup, by = "circ_id")
+
+# circ_id stays the row KEY throughout (guaranteed unique); first_gene is only
+# ever used as a display label via pheatmap's labels_row=, so two loci sharing
+# a gene name can't collide/overwrite each other in the matrix itself.
+gene_label_lookup <- top_circs |> distinct(circ_id, first_gene) |> deframe()
+
+fc_mat <- patient_fc |>
+  semi_join(top_circs, by = "circ_id") |>
+  select(circ_id, Subject, log2FC) |>
+  pivot_wider(names_from = Subject, values_from = log2FC) |>
+  column_to_rownames("circ_id") |>
+  as.matrix()
+
+annotation_col <- patient_hpv |>
+  filter(Subject %in% colnames(fc_mat)) |>
+  column_to_rownames("Subject")
+stopifnot(setequal(rownames(annotation_col), colnames(fc_mat)))
+```
+
+```{r heatmap-plot, fig.width=11, fig.height=9}
+hpv_colors <- list(hpv_status = c(positive = "grey35", negative = "grey75"))  # subtle two-gray palette, distinct from the firebrick/steelblue used for tumor/normal elsewhere
+
+# symmetric breaks so white sits exactly at log2FC = 0, same convention as the
+# ggplot scale_fill_gradient2(midpoint = 0) used elsewhere in this doc
+max_abs <- max(abs(fc_mat))
+breaks <- seq(-max_abs, max_abs, length.out = 101)
+heat_colors <- colorRampPalette(c("steelblue", "white", "firebrick"))(100)
+
+pheatmap(
+  fc_mat,
+  color = heat_colors,
+  breaks = breaks,
+  border_color = "white",
+  cluster_rows = TRUE,
+  cluster_cols = TRUE,
+  clustering_method = "complete",
+  labels_row = gene_label_lookup[rownames(fc_mat)],
+  annotation_col = annotation_col,
+  annotation_colors = hpv_colors,
+  fontsize_row = 7,
+  fontsize_col = 7,
+  main = paste0("Top ", N_TOP_LOCI, " circRNAs by # patients detected (tumor or normal) \n",
+                length(complete_patients), " patients with both a tumor and normal sample"),
+  fontsize = 8
+)
+#PDF 5.17 x 4.6 landscape
+```
+
+## 12. Heatmap variant: top circRNAs by expression level (mean CPM)
+
+Same layout as section 11, but a different definition of "top": circRNAs are
+ranked by mean CPM across all `r length(complete_patients)` complete-patient
+samples (tumor + normal, zeros included), i.e. most highly expressed on
+average, rather than section 11's "detected in the most patients." These are
+different rankings, not two views of the same list -- a locus can be
+expressed at high magnitude in only a handful of patients and rank high here
+while ranking low in section 11 (few patients detected), or the reverse
+(broadly but weakly detected, ranks high in section 11 but low here). Reuses
+`patient_fc`, `complete_patients`, `annotation_col`, and `gene_lookup` from
+section 11's prep chunk (must be run first) but every object specific to loci
+selection uses a distinct `_cpm` name so this cannot overwrite section 11's
+`top_circs`/`fc_mat`/etc. -- rerunning section 11's plot chunk afterward still
+uses section 11's own data.
+
+```{r heatmap-cpm-prep}
+N_TOP_LOCI_CPM <- 30
+top_circs_cpm <- bsj_long |>
+  filter(Subject %in% complete_patients) |>
+  summarise(mean_cpm = mean(cpm), .by = circ_id) |>
+  slice_max(mean_cpm, n = N_TOP_LOCI_CPM, with_ties = FALSE) |>
+  left_join(gene_lookup, by = "circ_id")
+
+gene_label_lookup_cpm <- top_circs_cpm |> distinct(circ_id, first_gene) |> deframe()
+
+fc_mat_cpm <- patient_fc |>
+  semi_join(top_circs_cpm, by = "circ_id") |>
+  select(circ_id, Subject, log2FC) |>
+  pivot_wider(names_from = Subject, values_from = log2FC) |>
+  column_to_rownames("circ_id") |>
+  as.matrix()
+```
+
+```{r heatmap-cpm-plot, fig.width=11, fig.height=9}
+max_abs_cpm <- max(abs(fc_mat_cpm))
+breaks_cpm <- seq(-max_abs_cpm, max_abs_cpm, length.out = 101)
+heat_colors_cpm <- colorRampPalette(c("steelblue", "white", "firebrick"))(100)
+
+pheatmap(
+  fc_mat_cpm,
+  color = heat_colors_cpm,
+  breaks = breaks_cpm,
+  border_color = "white",
+  cluster_rows = TRUE,
+  cluster_cols = TRUE,
+  clustering_method = "complete",
+  labels_row = gene_label_lookup_cpm[rownames(fc_mat_cpm)],
+  annotation_col = annotation_col,
+  annotation_colors = hpv_colors,
+  fontsize_row = 7,
+  fontsize_col = 7,
+  main = paste0("Top ", N_TOP_LOCI_CPM, " circRNAs by mean CPM (most expressed) \n",
+                length(complete_patients), " patients with both a tumor and normal sample"),
+  fontsize = 8
+)
+
+#PDF 5.5 x 4.6 landscape
+```

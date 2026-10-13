@@ -212,8 +212,32 @@ STEP 7 - Downstream
       CIRI_DE_replicate (edgeR wrapper) -> tumor vs normal differential
       circRNA, run on both modes from 7a. Requires R + edgeR in the separate
       `ciriDE` env (not installed by default -- see script header).
-  TODO (not yet scripted): annotate each circRNA with the STEP 6b validation
-  flag (found in matched total RNA-seq) and circRNA host-gene / isoform info.
+  7c  run_edgeR_de.sbatch  (ciriDE env only, no CIRIquant py2 needed)
+      ALTERNATIVE to 7b: circRNA_edgeR_standalone.R runs edgeR directly on
+      the BSJ matrix from 7a, with no host-gene term -- CIRI_DE_replicate
+      only flags a circRNA beyond what its host gene predicts, this flags it
+      from its own BSJ counts alone. Library size = total mapped reads
+      (library_info.csv), not TMM on the (sparse) BSJ matrix itself. Same
+      paired tumor/normal design as 7b. Run both and compare circRNA_de.tsv
+      vs circRNA_de_edgeR.tsv per mode -- see script header for full
+      rationale.
+  7d  annotate_ciri_de.sbatch  (circrna env, python3 stdlib only)
+      Annotates the DE result(s) from 7b and/or 7c: host gene / circRNA type
+      (circRNA_info.csv), per-group BSJ support (mean BSJ + n samples with
+      BSJ > 0, tumor vs normal), and the STEP 6b validation flag (found in
+      non-enriched total RNA-seq). Validation is matched by coordinates
+      (+/- SLOP bp, compatible strand), not circ_id, and is cohort-level.
+      Writes <de file>.annotated.tsv (all loci) and .sig.tsv (FDR < 0.05).
+  7e  compare_tumor_normal_per_patient.sbatch  (circrna env, python3 stdlib only)
+      Per patient (tumor + normal both present): BSJ counts, CPM (per million
+      MAPPED reads), log2 T/N with a pseudocount, and category (tumor_only /
+      normal_only / both / sub_threshold, detected = BSJ >= MIN_BSJ). NO
+      significance testing -- n=1 vs 1 has no within-group variance; use the
+      cohort paired model (7b/7c) for statistics. Also writes a per-locus
+      recurrence table (in how many patients it is higher in tumor vs normal),
+      which is stronger evidence than any single pair. Default mode is
+      uncorrected (the corrected matrix has too few loci).
+  TODO: isoform-level annotation beyond host gene.
 
 ================================================================
 CROSS-CHECK

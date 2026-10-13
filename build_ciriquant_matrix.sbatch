@@ -4,7 +4,7 @@
 #SBATCH --account=amc-general
 #SBATCH -o /scratch/alpine/$USER/HNSCC_analysis/my_circRNAseq_analysis/slurm_out/ciri_de_prep_%j.out
 #SBATCH -e /scratch/alpine/$USER/HNSCC_analysis/my_circRNAseq_analysis/slurm_out/ciri_de_prep_%j.err
-#SBATCH -t 00:30:00
+#SBATCH -t 03:00:00
 #SBATCH --qos=cpu-normal
 #SBATCH -n 1 -c 1
 #SBATCH --mem=8GB
