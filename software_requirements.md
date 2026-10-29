@@ -1,7 +1,7 @@
 # Software requirements
 
 Every conda env this pipeline touches, what's in each, how to create it, and
-which scripts use it. Six envs total. All are activated after
+which scripts use it. Eight envs total. All are activated after
 `module load miniforge` (see [Cluster modules](#cluster-modules-not-conda)
 below for the one thing loaded outside conda).
 
@@ -54,11 +54,11 @@ was built/tested against:
 
 | Package | Version pin | Notes |
 |---|---|---|
-| python | 2.7.15 | native -- CIRIquant v1.1.3 explicitly only supports Python 2 |
+| python | 2.7.18 | native -- CIRIquant v1.1.3 explicitly only supports Python 2 (installed version; checked 2026-10-22) |
 | bwa | 0.7.17 | |
 | hisat2 | 2.2.0 | |
 | stringtie | 2.1.1 | also provides `prepDE.py` |
-| samtools | >=1.10 | |
+| samtools | 1.6 | installed version (bioconda); checked 2026-10-22 |
 | pysam | 0.15.2 | pip-installed, pinned |
 | numpy | 1.16.4 | pip-installed, pinned |
 | scipy | 1.2.2 | pip-installed, pinned |
@@ -119,6 +119,79 @@ quantification analysis that only existed for this env) were removed. Kept
 here as a note in case anyone wonders why a `ciriquant_config.yaml` template
 or old script names turn up in git history referencing a `ciriquant` env that
 no longer exists in this repo.
+
+## `find_circ`
+
+**Separate from `circrna`.** find_circ v1.2 (STEP 4 BSJ caller, Bowtie2-based)
+only runs on Python 2 and needs pysam >= 0.15.2. A fresh conda solve for
+that is impossible: conda's last Python 2.7 builds need ~2019 zlib / openssl /
+ncurses, which conflict with any modern samtools, and the py27 conda pysam
+builds need an equally old libdeflate. The working Python 2 stack from
+`CIRIquant_github_env` (python 2.7 + pip-installed pysam/numpy) already meets
+find_circ's needs, so this env is a clone of it plus bowtie2 and find_circ.
+
+| Package | Version | Notes |
+|---|---|---|
+| python | 2.7.18 | from the clone |
+| pysam | 0.15.2 | pip-installed (from the clone); satisfies find_circ's `>=0.15.2` |
+| numpy | 1.16.4 | pip-installed (from the clone) |
+| bowtie2 | 2.3.5.1 | older build, chosen to fit the clone's 2019-era libraries |
+| samtools | 1.6 | `samtools view -hf4` to pull unmapped reads |
+| find_circ | 1.2 | bioconda, installed `--no-deps`; ships `find_circ.py`, `unmapped2anchors.py` and the filter helpers `cmp_bed.py`, `maxlength.py`, `merge_bed.py` |
+
+Built with:
+
+```bash
+conda create -n find_circ --clone CIRIquant_github_env
+mamba install -n find_circ -c conda-forge -c bioconda bowtie2=2.3.5.1
+mamba install -n find_circ -c bioconda find_circ=1.2 --no-deps    # must be last
+```
+
+`--no-deps` is required: conda doesn't count pip-installed packages as
+satisfying a dependency, so a normal install tries to pull conda's py27 pysam
+and hits the same conflicts. It ignores conda pysam 0.15.4 / numpy 1.16.5 /
+libcblas, all covered by the pip pysam/numpy (the numpy wheel bundles its own
+OpenBLAS). Afterwards conda considers the env inconsistent, so a later
+`mamba install` may try to "repair" it -- add anything new with `--no-deps`
+too, or rebuild from the commands above.
+
+Inherits `CIRIquant_github_env`'s `activate.d` hooks, so scripts under
+`set -u` must wrap `conda activate find_circ` in `set +u` / `set -u`.
+
+Build the Bowtie2 index from this env (its python is 2.7, and
+`bowtie2-build` 2.3.5.1 is a python wrapper built for it).
+
+**Used by:** [run_bowtie2_index.sbatch](run_bowtie2_index.sbatch),
+[run_find_circ_circRNA.sbatch](run_find_circ_circRNA.sbatch).
+
+## `circexplorer2`
+
+**Separate from `circrna`.** STAR chimeric alignment + CIRCexplorer2 (STEP 4
+BSJ caller). Versions match nf-core/circrna's, so the cross-check run compares
+like with like.
+
+| Package | Version | Notes |
+|---|---|---|
+| python | 3.10 | CIRCexplorer2 2.3.8 runs on Python 3 |
+| star | 2.7.11b | genome index + chimeric alignment (`Chimeric.out.junction`) |
+| circexplorer2 | 2.3.8 | `parse -t STAR`, `annotate`; bioconda pulls in pysam, pybedtools, docopt |
+| bedtools | 2.31.1 | called by pybedtools |
+| samtools | 1.21 | faidx, BAM checks |
+| ucsc-gtftogenepred | latest | GENCODE GTF -> refFlat for `CIRCexplorer2 annotate` |
+
+Built with:
+
+```bash
+conda create -n circexplorer2 -c conda-forge -c bioconda --strict-channel-priority \
+    python=3.10 star=2.7.11b circexplorer2=2.3.8 bedtools samtools=1.21 ucsc-gtftogenepred
+```
+
+No compiler-toolchain packages requested, so `set -u` activation should be fine;
+if a script dies with "unbound variable" on activation, wrap it in `set +u` / `set -u`
+like the py2 envs.
+
+**Used by:** [run_star_index.sbatch](run_star_index.sbatch),
+[run_circexplorer2_circRNA.sbatch](run_circexplorer2_circRNA.sbatch).
 
 ## `rseqc`
 

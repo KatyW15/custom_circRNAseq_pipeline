@@ -7,12 +7,16 @@ CIRCRNA-SEQ BRANCH
 1   Raw QC                          run_fastqc_circRNA.sbatch
 2   Trim                            run_fastp_circRNA.sbatch
 3   BWA index (once)                run_bwa_index.sbatch
+3   STAR index + refFlat (once)     run_star_index.sbatch      (CIRCexplorer2)
+3   Bowtie2 index (once)            run_bowtie2_index.sbatch   (find_circ)
 3   Map                             run_bwa_circRNA.sbatch
 3   Mapping QC                      run_flagstat_circRNA.sbatch
-4   CIRI2 detection                 
+4   BSJ detection (3 callers)       
     4a  Locate CIRI2.pl             check_ciri2.sh
     4b  Consensus BSJ set           build_bsj_consensus.sbatch
     4c  run CIRI2                   run_ciri2_circRNA.sbatch
+    4d  STAR + CIRCexplorer2        run_circexplorer2_circRNA.sbatch
+    4e  Bowtie2 + find_circ         run_find_circ_circRNA.sbatch
 5   Quantify (uncorrected)          run_ciriquant_circRNA_py2.sbatch, ciriquant_config.yaml
 6   Total RNA-seq circRNA analysis  see steps below
 7   Quantify (RNase R corrected)    run_ciriquant_RNaseR_corrected_py2.sbatch
