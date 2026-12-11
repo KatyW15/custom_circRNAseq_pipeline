@@ -1,6 +1,7 @@
 #!/bin/bash
 # ---------------------------------------------------------------------------
-# Fix for array tasks 41 (PATIENT_tumor_rnaseq) and 51 (PATIENT_tumor_rnaseq)
+# Fix for array tasks 41 and 51 (the samples are given as arguments:
+#   bash fix_missing_bai_41_51.sh <sample>_tumor_rnaseq [<sample>_tumor_rnaseq ...])
 # from run_ciriquant_RNaseR_corrected_py2.sbatch (job 32657652): both died with
 #   OSError: [Errno 2] No such file or directory: '.../align/<sample>.sorted.bam.bai'
 # CIRIquant found a leftover .sorted.bam from an earlier interrupted attempt,
@@ -15,7 +16,8 @@
 set -euo pipefail
 
 OUTDIR="/scratch/alpine/$USER/HNSCC_analysis/my_circRNAseq_analysis/ciriquant_py2"
-SAMPLES=("PATIENT_tumor_rnaseq" "PATIENT_tumor_rnaseq")
+SAMPLES=("$@")
+[ ${#SAMPLES[@]} -gt 0 ] || { echo "usage: bash $0 <sample> [<sample> ...]"; exit 1; }
 
 for SM in "${SAMPLES[@]}"; do
     DIR="${OUTDIR}/${SM}"

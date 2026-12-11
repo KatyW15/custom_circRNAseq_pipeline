@@ -1,10 +1,12 @@
 #!/bin/bash
 # Run on the Alpine login node to diagnose the recurring missing-.bai error
-# for PATIENT_tumor_rnaseq (array 41) and PATIENT_tumor_rnaseq (array 51).
+# for the samples given as arguments (originally array tasks 41 and 51):
+#   bash diagnose_bai_41_51.sh <sample>_tumor_rnaseq [<sample>_tumor_rnaseq ...]
 set -uo pipefail
 
 OUTDIR="/scratch/alpine/$USER/HNSCC_analysis/my_circRNAseq_analysis/ciriquant_py2"
-SAMPLES=("PATIENT_tumor_rnaseq" "PATIENT_tumor_rnaseq")
+SAMPLES=("$@")
+[ ${#SAMPLES[@]} -gt 0 ] || { echo "usage: bash $0 <sample> [<sample> ...]"; exit 1; }
 
 echo "== scratch quota/usage =="
 myquota 2>/dev/null || df -h "/scratch/alpine/$USER" 2>/dev/null || echo "(no quota command found, check manually)"

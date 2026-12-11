@@ -12,7 +12,7 @@
 ## Submit:  sbatch run_dupradar_totalRNAseq.sbatch
 ## Re-do every sample from scratch:  FORCE=1 sbatch run_dupradar_totalRNAseq.sbatch
 ## Run on specific samples instead of the auto-picked subset:
-##   SAMPLES="PATIENT_tumor_rnaseq PATIENT_normal_rnaseq" sbatch run_dupradar_totalRNAseq.sbatch
+##   SAMPLES="<patient>_tumor_rnaseq <patient>_normal_rnaseq" sbatch run_dupradar_totalRNAseq.sbatch
 ## Widen/narrow the auto-picked subset (default 3 tumor/normal pairs = 6 samples):
 ##   N_PATIENTS=5 sbatch run_dupradar_totalRNAseq.sbatch
 

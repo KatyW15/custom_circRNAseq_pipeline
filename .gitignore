@@ -31,3 +31,9 @@ multiqc_*
 .conda/
 *.yml.lock
 .Rproj.user
+
+# Patient-level data and R session files: never commit (study IDs are PHI).
+# Keep them locally / on Alpine only; prelim_data_vis.Rmd reads data/ from the local copy.
+data/
+.RData
+.Rhistory
