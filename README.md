@@ -48,7 +48,7 @@ Full rationale for each step (parameter choices, RNase R caveats, coordinate
 conventions) is in
 [circRNA_analysis_pipeline_outline.txt](circRNA_analysis_pipeline_outline.txt).
 
-## References / build
+## References / genomes / indexes
 
 - Genome: `GRCh38.primary_assembly.genome.fa` (GENCODE-distributed)
 - Annotation: `gencode.v50.annotation.gtf`
@@ -116,6 +116,14 @@ These scripts are **not runnable as-is** — edit them for your environment:
    Run it with `bash job_inchain_totalRNAseq.sh` on a login node — it submits the
    five jobs (child submissions use `--export=NONE`) and returns in seconds; the
    queued jobs then outlive your session.
+
+## Methods section
+
+**circRNA identification**. Paired tumor and adjacent normal tissue from [N] HNSCC patients was sequenced as two paired-end libraries per sample: ribosomal-RNA-depleted total RNA treated with RNase R (circRNA-seq), and a matched ribosomal-RNA-depleted total RNA library without RNase R treatment (total RNA-seq). Analyses used a custom pipeline modeled on nf-core/circrna, with GRCh38 (GENCODE primary assembly) and the GENCODE v50 annotation. Reads were checked with FastQC and trimmed with fastp. Reads with more than 30% of bases below Q20 were discarded and those kept were trimmed from the 3' end to remove bases below Q20 and remaining reads of at least 50 bp were kept. Trimmed reads were aligned with BWA-MEM (v0.7.17, options: -T 19). CIRI2 then identified back-splice junctions (BSJs), keeping those supported by at least 2 reads. Calls were merged into one cohort-wide set of circRNA loci, treating two BSJs as the same locus when they were on the same strand and both ends fell within ±5 bp. 
+
+**Quantification and Differential expression**. CircRNA BSJs were quantified with CIRIquant v1.1.3 (HISAT2 2.2.0, StringTie 2.1.1). To account for the distortion caused by RNase R, CIRIquant's --RNaseR correction was applied using each sample's matched total RNA-seq library. RNase R-corrected values were used for the primary analyses and uncorrected values for sensitivity analyses. As an independent check against RNase R-related artifacts, CIRI2 was also run on the total RNA-seq libraries. circRNAs detected in both the RNase R data set and total RNA-seq data set with BSJs located within ±5 bp were labeled as validated.
+  Tumor and normal samples were compared with CIRI_DE_replicate (edgeR) using a paired design that blocks on patient. As a complementary analysis, edgeR was applied directly to the BSJ counts with the design ~ patient + tissue, total mapped reads as library sizes and quasi-likelihood F-tests. CircRNAs with Benjamini–Hochberg FDR < 0.05 were considered significant. Significant circRNAs were annotated with host gene, per-group BSJ support and validation status in the total RNA-seq data. Within each patient, circRNAs were also compared descriptively, with no statistical testing: a circRNA counted as detected with at least 2 BSJ reads, and a change of at least 2-fold in BSJ CPM (|log2 tumor/normal| ≥ 1, pseudocount 0.5) counted as higher in one tissue. Scripts and environment specifications are available at [https://github.com/KatyW15/custom_circRNAseq_pipeline].
+
 
 ## License
 
