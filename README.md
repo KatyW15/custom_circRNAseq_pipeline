@@ -13,7 +13,7 @@ Boulder's Alpine), plus a written protocol. Modeled after
 
 ## Approach
 
-Best practice for circRNA bioinformatic identification includes using the consensus of multiple circRNA identification tools for robust analysis and to decrease false positives. This pipeline is designed to use three tools (CIRI2, CIRCexplorer2 and find_circ) to identify circRNAs and feed their outputs to CIRIquant and CIRI_DE for quantification and differential expression analysis. 
+Best practice for circRNA bioinformatic identification includes using the consensus of multiple circRNA identification tools for robust analysis and to decrease false positives. This pipeline is designed to use three tools (CIRI2, CIRCexplorer2 and find_circ) to identify circRNAs and feed their outputs to CIRIquant and CIRI_DE for quantification and differential expression analysis. See published literature: [Lindner et al. 2026](https://link.springer.com/article/10.1007/s11033-026-12267-y) and [Vromman et al. 2023](https://www.nature.com/articles/s41592-023-01944-6).
 
 ### CURRENT STATUS: ONLY CIRI2 IS BUILT INTO THE PIPELINE! 
 
