@@ -3,8 +3,8 @@
 A hand-built circRNA-seq analysis pipeline (**CIRI2 + CIRIquant**) for HNSCC
 tumor/normal samples: RNase R–treated, ribo-depleted total RNA, paired-end.
 It is a set of SLURM (`sbatch`) scripts for a HPC cluster (developed on CU
-Boulder's Alpine), plus a written protocol. A parallel
-[nf-core/circrna](https://nf-co.re/circrna) run is used to cross-check results.
+Boulder's Alpine), plus a written protocol. Modeled after
+[nf-core/circrna](https://nf-co.re/circrna).
 
 > **Note:** these scripts are shared as a reference/template. Cluster paths have
 > been replaced with `$USER` and emails with `YOUR_EMAIL@example.com` — see
@@ -13,14 +13,11 @@ Boulder's Alpine), plus a written protocol. A parallel
 
 ## Approach
 
-Two accepted strategies exist for circRNA analysis:
+Best practice for circRNA bioinformatic identification includes using the consensus of multiple circRNA identification tools for robust analysis and to decrease false positives. This pipeline is designed to use three tools (CIRI2, CIRCexplorer2 and find_circ) to identify circRNAs and feed their outputs to CIRIquant and CIRI_DE for quantification and differential expression analysis. 
 
-1. CIRIquant end-to-end (CIRI2 runs inside it), single tool.
-2. **≥2-tool consensus detection, then CIRIquant for quantification.** ← this pipeline
+### CURRENT STATUS: ONLY CIRI2 IS BUILT INTO THE PIPELINE! 
 
-Option 2 is more conservative and matches the nf-core/circrna cross-check
-(`--tools circexplorer2,ciri,find_circ --min_tools 2 --bsj_reads 2`). CIRCexplorer2
-and find_circ callers are outlined but not yet implemented here.
+There are placeholders for the other callers. Pipeline is functional in the current state but not as robust as if it used all three callers. CIRCexplorer2 and find_circ callers are outlined but not yet implemented here.
 
 ## Pipeline steps
 
